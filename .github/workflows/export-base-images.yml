@@ -1,0 +1,34 @@
+name: Export Docker Base Images
+
+on:
+  workflow_dispatch:
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Pull images
+        run: |
+          docker pull --platform linux/amd64 node:18-bookworm-slim
+          docker pull --platform linux/amd64 mcr.microsoft.com/dotnet/sdk:8.0.424
+          docker pull --platform linux/amd64 mcr.microsoft.com/dotnet/aspnet:8.0.30
+
+      - name: Save images
+        run: |
+          docker save \
+            node:18-bookworm-slim \
+            mcr.microsoft.com/dotnet/sdk:8.0.424 \
+            mcr.microsoft.com/dotnet/aspnet:8.0.30 \
+            | gzip > base-images.tar.gz
+
+          sha256sum base-images.tar.gz > base-images.tar.gz.sha256
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-base-images
+          path: |
+            base-images.tar.gz
+            base-images.tar.gz.sha256
+          retention-days: 3
