@@ -1,0 +1,54 @@
+name: Export Minimal SFTP Server Image
+
+# Purpose: ubuntu-vm has no outbound internet egress, so `podman pull` there
+# fails. This workflow runs on a GitHub-hosted runner (which has internet),
+# pulls a small, purpose-built SFTP-only OpenSSH server image, records its
+# immutable digest, and saves it as a downloadable tar.gz artifact. The
+# artifact is then scp'd to ubuntu-vm and loaded with `podman load` for the
+# disposable Gate B3 Task 9 OpenSSH/SFTP rehearsal
+# (docs/superpowers/plans/2026-09-02-source-postgresql-offhost-sync.md).
+#
+# This produces a disposable rehearsal image only -- it is never used for
+# any production container.
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_ref:
+        description: 'Image ref to pull and export (repo:tag)'
+        required: true
+        default: 'atmoz/sftp:alpine'
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Pull image
+        id: pull
+        run: |
+          docker pull --platform linux/amd64 "${{ github.event.inputs.image_ref }}"
+
+      - name: Record immutable digest
+        id: digest
+        run: |
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "${{ github.event.inputs.image_ref }}")
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "Pulled and pinned: $DIGEST"
+
+      - name: Save image
+        run: |
+          docker save "${{ github.event.inputs.image_ref }}" \
+            | gzip > sftp-image.tar.gz
+          sha256sum sftp-image.tar.gz > sftp-image.tar.gz.sha256
+          echo "${{ steps.digest.outputs.digest }}" > sftp-image.digest.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sftp-image
+          path: |
+            sftp-image.tar.gz
+            sftp-image.tar.gz.sha256
+            sftp-image.digest.txt
+          retention-days: 3
